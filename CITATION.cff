@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the accompanying paper."
+type: software
+title: "autonomy-programming"
+abstract: >-
+  A principled framework for autonomy programming, the companion code
+  for "Beyond Behavior Trees: A Principled Framework for Autonomy
+  Programming" by Biggar and Shames.
+authors:
+  - family-names: Biggar
+    given-names: Oliver
+    affiliation: "Department of Computer Science, Columbia University"
+  - family-names: Shames
+    given-names: Iman
+    affiliation: "Department of Electrical and Electronic Engineering, The University of Melbourne"
+license: Apache-2.0
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Biggar
+      given-names: Oliver
+    - family-names: Shames
+      given-names: Iman
+  title: "Beyond Behavior Trees: A Principled Framework for Autonomy Programming"
+  year: 2026

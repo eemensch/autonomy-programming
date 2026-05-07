@@ -1,0 +1,587 @@
+<?xml version="1.0" ?>
+<!--
+  Arm pick-and-place world for Phase 4b demo.
+
+  A 3-DOF planar arm (shoulder, elbow, wrist) with a prismatic
+  gripper, fixed to a table.  A small box sits at the pickup
+  location; a coloured target zone marks the place location.
+
+  Gazebo topics:
+    /model/arm/joint_trajectory           (JointTrajectory, subscribe)
+    /model/arm/joint_trajectory_progress  (Float32, publish)
+    /arm/gripper/cmd                      (Double, subscribe)
+    /world/arm_pick_place/model/arm/joint_state (JointState, publish)
+
+  The arm is deliberately simple because the point is the
+  framework's bracket guarantee, not the arm's dexterity.
+-->
+
+<sdf version="1.6">
+  <world name="arm_pick_place">
+    <physics name="4ms" type="ignored">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+    </physics>
+
+    <!-- Core system plugins -->
+    <plugin filename="gz-sim-physics-system"
+      name="gz::sim::systems::Physics">
+    </plugin>
+    <plugin filename="gz-sim-scene-broadcaster-system"
+      name="gz::sim::systems::SceneBroadcaster">
+    </plugin>
+    <plugin filename="gz-sim-user-commands-system"
+      name="gz::sim::systems::UserCommands">
+    </plugin>
+
+    <plugin filename="gz-sim-sensors-system"
+      name="gz::sim::systems::Sensors">
+      <render_engine>ogre2</render_engine>
+    </plugin>
+
+    <!-- Sunlight -->
+    <light type="directional" name="sun">
+      <cast_shadows>true</cast_shadows>
+      <pose>0 0 5 0 0 0</pose>
+      <diffuse>0.8 0.8 0.8 1</diffuse>
+      <specular>0.2 0.2 0.2 1</specular>
+      <attenuation>
+        <range>1000</range>
+        <constant>0.9</constant>
+        <linear>0.01</linear>
+        <quadratic>0.001</quadratic>
+      </attenuation>
+      <direction>-0.5 0.1 -0.9</direction>
+    </light>
+
+    <!-- Ground plane -->
+    <model name="ground_plane">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>10 10</size>
+            </plane>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <plane>
+              <normal>0 0 1</normal>
+              <size>10 10</size>
+            </plane>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.5 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Table -->
+    <model name="table">
+      <static>true</static>
+      <pose>0 0 0.2 0 0 0</pose>
+      <link name="link">
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>1.0 0.6 0.4</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>1.0 0.6 0.4</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.45 0.35 0.25 1</ambient>
+            <diffuse>0.45 0.35 0.25 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Pickup object: small red box on the table.  Size 0.03 m so the
+         gripper fingers (0.01 wide, inner-edge gap ~0.04 m at closed
+         target) can straddle it cleanly. -->
+    <model name="box_A">
+      <pose>0.33 0 0.415 0 0 0</pose>
+      <link name="link">
+        <inertial>
+          <mass>0.05</mass>
+          <inertia>
+            <ixx>0.0000075</ixx>
+            <iyy>0.0000075</iyy>
+            <izz>0.0000075</izz>
+          </inertia>
+        </inertial>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.02 0.02 0.02</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.02 0.02 0.02</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.8 0.1 0.1 1</ambient>
+            <diffuse>0.8 0.1 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!-- Target zone: green area on the table -->
+    <model name="place_zone">
+      <static>true</static>
+      <pose>-0.35 0 0.401 0 0 0</pose>
+      <link name="link">
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.1 0.1 0.002</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.1 0.7 0.1 1</ambient>
+            <diffuse>0.1 0.7 0.1 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+
+    <!--
+      3-DOF planar arm with prismatic gripper.
+      All revolute joints rotate around the Y axis (arm moves in XZ plane).
+      Base is on the table top (z = 0.4).
+    -->
+    <model name="arm">
+      <pose>0 0 0.4 0 0 0</pose>
+
+      <!-- Fix to world -->
+      <joint name="world_joint" type="fixed">
+        <parent>world</parent>
+        <child>base_link</child>
+      </joint>
+
+      <!-- Base -->
+      <link name="base_link">
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.04</radius>
+              <length>0.03</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.3 0.3 0.3 1</ambient>
+            <diffuse>0.5 0.5 0.5 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.04</radius>
+              <length>0.03</length>
+            </cylinder>
+          </geometry>
+        </collision>
+      </link>
+
+      <!-- Upper arm (link1): 0.2m -->
+      <link name="upper_arm">
+        <pose relative_to="shoulder_joint">0 0 0.1 0 0 0</pose>
+        <inertial>
+          <mass>0.5</mass>
+          <inertia>
+            <ixx>0.00175</ixx>
+            <iyy>0.00175</iyy>
+            <izz>0.0001</izz>
+          </inertia>
+        </inertial>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.02</radius>
+              <length>0.2</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.2 0.2 0.6 1</ambient>
+            <diffuse>0.3 0.3 0.8 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.02</radius>
+              <length>0.2</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <!-- Joint sphere visual -->
+        <visual name="elbow_sphere">
+          <pose relative_to="shoulder_joint">0 0 0.2 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>0.015</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.4 0.4 0.4 1</ambient>
+            <diffuse>0.6 0.6 0.6 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <joint name="shoulder_joint" type="revolute">
+        <pose relative_to="base_link">0 0 0.015 0 0 0</pose>
+        <parent>base_link</parent>
+        <child>upper_arm</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit>
+            <lower>-2.356</lower>
+            <upper>2.356</upper>
+          </limit>
+          <dynamics>
+            <damping>3.5</damping>
+            <friction>0.1</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <!-- Forearm (link2): 0.18m -->
+      <link name="forearm">
+        <pose relative_to="elbow_joint">0 0 0.09 0 0 0</pose>
+        <inertial>
+          <mass>0.3</mass>
+          <inertia>
+            <ixx>0.00085</ixx>
+            <iyy>0.00085</iyy>
+            <izz>0.00005</izz>
+          </inertia>
+        </inertial>
+        <visual name="visual">
+          <geometry>
+            <cylinder>
+              <radius>0.015</radius>
+              <length>0.18</length>
+            </cylinder>
+          </geometry>
+          <material>
+            <ambient>0.2 0.2 0.6 1</ambient>
+            <diffuse>0.3 0.3 0.8 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <cylinder>
+              <radius>0.015</radius>
+              <length>0.18</length>
+            </cylinder>
+          </geometry>
+        </collision>
+        <!-- Joint sphere visual -->
+        <visual name="wrist_sphere">
+          <pose relative_to="elbow_joint">0 0 0.18 0 0 0</pose>
+          <geometry>
+            <sphere>
+              <radius>0.012</radius>
+            </sphere>
+          </geometry>
+          <material>
+            <ambient>0.4 0.4 0.4 1</ambient>
+            <diffuse>0.6 0.6 0.6 1</diffuse>
+          </material>
+        </visual>
+      </link>
+
+      <joint name="elbow_joint" type="revolute">
+        <pose relative_to="upper_arm">0 0 0.1 0 0 0</pose>
+        <parent>upper_arm</parent>
+        <child>forearm</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit>
+            <lower>-2.356</lower>
+            <upper>2.356</upper>
+          </limit>
+          <dynamics>
+            <damping>2.5</damping>
+            <friction>0.1</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <!-- Hand/wrist (link3): 0.08m -->
+      <link name="hand">
+        <pose relative_to="wrist_joint">0 0 0.04 0 0 0</pose>
+        <inertial>
+          <mass>0.15</mass>
+          <inertia>
+            <ixx>0.0001</ixx>
+            <iyy>0.0001</iyy>
+            <izz>0.00003</izz>
+          </inertia>
+        </inertial>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.04 0.03 0.08</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.15 0.15 0.5 1</ambient>
+            <diffuse>0.2 0.2 0.7 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.04 0.03 0.08</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+
+      <joint name="wrist_joint" type="revolute">
+        <pose relative_to="forearm">0 0 0.09 0 0 0</pose>
+        <parent>forearm</parent>
+        <child>hand</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit>
+            <lower>-1.900</lower>
+            <upper>1.900</upper>
+          </limit>
+          <dynamics>
+            <damping>1.0</damping>
+            <friction>0.1</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <!-- Left finger (movable via prismatic joint) -->
+      <link name="left_finger">
+        <pose relative_to="gripper_joint">0 0 0.03 0 0 0</pose>
+        <inertial>
+          <mass>0.02</mass>
+          <inertia>
+            <ixx>0.000002</ixx>
+            <iyy>0.000002</iyy>
+            <izz>0.0000005</izz>
+          </inertia>
+        </inertial>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.01 0.025 0.06</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.2 1</ambient>
+            <diffuse>0.7 0.7 0.3 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.01 0.025 0.06</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+
+      <joint name="gripper_joint" type="prismatic">
+        <pose relative_to="hand">0.015 0 0.04 0 0 0</pose>
+        <parent>hand</parent>
+        <child>left_finger</child>
+        <axis>
+          <xyz>1 0 0</xyz>
+          <limit>
+            <lower>0.0</lower>
+            <upper>0.03</upper>
+          </limit>
+          <dynamics>
+            <damping>2.0</damping>
+            <friction>0.5</friction>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <!-- Right finger (fixed to hand — forms the anvil) -->
+      <link name="right_finger">
+        <pose relative_to="hand">-0.02 0 0.07 0 0 0</pose>
+        <inertial>
+          <mass>0.02</mass>
+          <inertia>
+            <ixx>0.000002</ixx>
+            <iyy>0.000002</iyy>
+            <izz>0.0000005</izz>
+          </inertia>
+        </inertial>
+        <visual name="visual">
+          <geometry>
+            <box>
+              <size>0.01 0.025 0.06</size>
+            </box>
+          </geometry>
+          <material>
+            <ambient>0.5 0.5 0.2 1</ambient>
+            <diffuse>0.7 0.7 0.3 1</diffuse>
+          </material>
+        </visual>
+        <collision name="collision">
+          <geometry>
+            <box>
+              <size>0.01 0.025 0.06</size>
+            </box>
+          </geometry>
+        </collision>
+      </link>
+
+      <joint name="right_finger_joint" type="fixed">
+        <parent>hand</parent>
+        <child>right_finger</child>
+      </joint>
+
+      <!-- Joint trajectory controller for arm joints (position control).
+           Gains deliberately low: a stiff PID on low-mass links (0.5,
+           0.3, 0.15 kg) and the built-in acceleration limits combine
+           to produce oscillation during trajectory tracking.  With
+           these values combined with joint damping/friction above,
+           each joint is slightly overdamped so the arm tracks the
+           trajectory spline without ringing.  Integrator is zeroed —
+           with slow tracking it only winds up. -->
+      <plugin
+        filename="gz-sim-joint-trajectory-controller-system"
+        name="gz::sim::systems::JointTrajectoryController">
+        <!-- PI only; passive joint <dynamics><damping> supplies the
+             velocity feedback. -->
+        <!-- i_max is set just above the steady-state gravity torque at the
+             farthest-reach pose (shoulder ≈1.7 Nm, elbow ≈0.7 Nm).  This
+             gives the integrator enough authority to cancel gravity at
+             rest but does not let it wind up far past what holding the
+             pose requires. -->
+        <joint_name>shoulder_joint</joint_name>
+        <initial_position>0.0</initial_position>
+        <position_p_gain>8</position_p_gain>
+        <position_i_gain>0.5</position_i_gain>
+        <position_d_gain>0</position_d_gain>
+        <position_i_max>6.0</position_i_max>
+        <position_i_min>-6.0</position_i_min>
+        <position_cmd_min>-20</position_cmd_min>
+        <position_cmd_max>20</position_cmd_max>
+
+        <joint_name>elbow_joint</joint_name>
+        <initial_position>0.0</initial_position>
+        <position_p_gain>6</position_p_gain>
+        <position_i_gain>0.3</position_i_gain>
+        <position_d_gain>0</position_d_gain>
+        <position_i_max>3.0</position_i_max>
+        <position_i_min>-3.0</position_i_min>
+        <position_cmd_min>-14</position_cmd_min>
+        <position_cmd_max>14</position_cmd_max>
+
+        <!-- Wrist P bumped to 12 (was 3) because this joint has by far
+             the largest travel on the first move (home → pre_grasp rotates
+             the hand ~100°); the old gain made the hand visibly lag the
+             reference so it was still tilted sideways while the rest of
+             the arm was already at pre_grasp. -->
+        <joint_name>wrist_joint</joint_name>
+        <initial_position>0.0</initial_position>
+        <position_p_gain>25</position_p_gain>
+        <position_i_gain>0.4</position_i_gain>
+        <position_d_gain>0</position_d_gain>
+        <position_i_max>1.0</position_i_max>
+        <position_i_min>-1.0</position_i_min>
+        <position_cmd_min>-18</position_cmd_min>
+        <position_cmd_max>18</position_cmd_max>
+      </plugin>
+
+      <!-- Joint position controller for gripper -->
+      <plugin
+        filename="gz-sim-joint-position-controller-system"
+        name="gz::sim::systems::JointPositionController">
+        <joint_name>gripper_joint</joint_name>
+        <topic>/arm/gripper/cmd</topic>
+        <p_gain>20</p_gain>
+        <i_gain>0.0</i_gain>
+        <d_gain>3</d_gain>
+        <cmd_min>-10</cmd_min>
+        <cmd_max>10</cmd_max>
+      </plugin>
+
+      <!-- Publish joint states for monitoring -->
+      <plugin
+        filename="gz-sim-joint-state-publisher-system"
+        name="gz::sim::systems::JointStatePublisher">
+        <joint_name>shoulder_joint</joint_name>
+        <joint_name>elbow_joint</joint_name>
+        <joint_name>wrist_joint</joint_name>
+        <joint_name>gripper_joint</joint_name>
+      </plugin>
+
+      <!-- Detachable joint: rigidifies box_A to the hand on /attach
+           and releases it on /detach (both std_msgs/Empty).  Used by
+           the arm node to "pick" the cube without relying on friction
+           physics — the framework demo is about bracket semantics,
+           not rigid-body grasping. -->
+      <plugin
+        filename="gz-sim-detachable-joint-system"
+        name="gz::sim::systems::DetachableJoint">
+        <parent_link>hand</parent_link>
+        <child_model>box_A</child_model>
+        <child_link>link</child_link>
+        <topic>/arm/gripper/detach</topic>
+        <attach_topic>/arm/gripper/attach</attach_topic>
+      </plugin>
+    </model>
+
+    <!-- Overview camera for video recording.  Positioned to show the
+         table, arm, and pickup/place zones.  Pose (1.0, -1.0, 0.9)
+         with yaw 2.356 (135°) and pitch 0.28 aims at (0, 0, 0.5) —
+         the table centre at ~arm mid-height. -->
+    <model name="overview_camera">
+      <static>true</static>
+      <pose>1.0 -1.0 0.9 0 0.28 2.356</pose>
+      <link name="camera_link">
+        <sensor name="camera" type="camera">
+          <camera>
+            <horizontal_fov>1.2</horizontal_fov>
+            <image>
+              <width>1920</width>
+              <height>1080</height>
+            </image>
+            <clip>
+              <near>0.01</near>
+              <far>10</far>
+            </clip>
+          </camera>
+          <always_on>1</always_on>
+          <update_rate>30</update_rate>
+          <visualize>false</visualize>
+          <topic>overview_camera</topic>
+          <plugin
+            filename="gz-sim-camera-video-recorder-system"
+            name="gz::sim::systems::CameraVideoRecorder">
+            <service>overview_camera/record_video</service>
+          </plugin>
+        </sensor>
+      </link>
+    </model>
+
+  </world>
+</sdf>

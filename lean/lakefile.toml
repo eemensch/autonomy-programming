@@ -1,0 +1,5 @@
+name = "AutonomyProgramming"
+defaultTargets = ["AutonomyProgramming"]
+
+[[lean_lib]]
+name = "AutonomyProgramming"

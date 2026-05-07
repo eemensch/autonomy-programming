@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autonomy_programming"
+version = "0.1.0"
+description = "A principled framework for autonomy programming, inspired by Behavior Trees (Python reference implementation)"
+license = "Apache-2.0"
+authors = [
+    { name = "Oliver Biggar" },
+    { name = "Iman Shames" },
+]
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=7.0", "pytest-asyncio>=0.21", "hypothesis>=6.0"]
+video = ["opencv-python>=4.5", "matplotlib>=3.5"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "ros2: tests that require a live rclpy environment (sourced setup.bash)",
+    "gazebo: tests that require Gazebo Harmonic running with ros_gz_bridge",
+]
