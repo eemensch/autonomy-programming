@@ -9,8 +9,12 @@ named race / join cases live in `Remark rmk:race-and-join`.
 Semantics. `quorum M K [b_1, ..., b_N]` (with `N >= 1`, `1 <= M, K <= N`,
 `M + K <= N + 1`) executes all sub-behaviours concurrently and
 completes when `M` of them have succeeded (success quorum) or fails
-when `K` have failed (failure quorum), propagating the first failure
-observed. Whichever quorum is reached first determines the outcome,
+when `K` have failed (failure quorum), propagating the failure that
+reached the quorum (the K-th observed failure, whose code the
+`childFailQuorum` rule stores; at `K = 1` this is the first failure
+observed). The Python runtime commits to the same convention
+(`test_quorum_propagates_quorum_reaching_failure`).
+Whichever quorum is reached first determines the outcome,
 and **every still-running sub-behaviour is halted immediately on the
 same step** -- the framework's structural commitment that distinguishes
 it from BT engines that defer cancellation by a tick.
@@ -23,8 +27,9 @@ Phase decomposition.
 * **drainSucc cv.**  Success quorum reached; remaining branches are
   drained (their inner labels absorbed to outer `tau`) until they all
   reach final, then outer `complete ()` fires.
-* **drainFail c cv.**  Failure quorum reached, carrying the first
-  observed failure cause `c`. Same drain pattern; emits outer `fail c`.
+* **drainFail c cv.**  Failure quorum reached, carrying the
+  quorum-reaching failure cause `c`. Same drain pattern; emits outer
+  `fail c`.
 * **haltingAll i cv.**  External halt; sub-behaviours indexed `j >= i`
   are still being drained. Drains in left-to-right (index) order.
 * **halted.**  Final state under halt.
@@ -32,9 +37,10 @@ Phase decomposition.
 Variadic encoding. The framework's parallel + both worked at N=2 with
 bespoke phase enumerations; this file uses an index-based recursive
 vector (`ChildVec`) that scales to arbitrary N. The `Parallel.lean` and
-`Both.lean` LTSs remain in place and will (once the specialisation
-lemmas land) be re-derivable as `quorum 1 1 [b1, b2]` and
-`quorum 2 1 [b1, b2]`.
+`Both.lean` LTSs remain in place; `parallel_weakBisim` and
+`both_weakBisim` (in `Bisims/`) establish weak bisimilarity with
+`quorum 1 1 [b1, b2]` and `quorum 2 1 [b1, b2]`, so theorems transfer
+between the bespoke LTSs and these instantiations.
 -/
 
 import AutonomyProgramming.Basic

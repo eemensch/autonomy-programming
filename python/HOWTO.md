@@ -357,7 +357,8 @@ triple_fix = quorum(2, 2, gps_a, gps_b, gps_c)
 
 Once two of `gps_a`, `gps_b`, `gps_c` succeed, the remaining sensor
 is cancelled the same event-loop step. Once two have failed, the
-remaining sensor is cancelled and the first failure propagates.
+remaining sensor is cancelled and the failure that reached the quorum
+(the second one) propagates.
 
 ### Named special cases of `quorum`
 

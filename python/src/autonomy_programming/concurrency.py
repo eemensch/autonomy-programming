@@ -8,7 +8,8 @@ The framework's primitive concurrency operator is::
 
 * completes when ``M`` of them have succeeded (success quorum), or
 * fails when ``K`` of them have failed (failure quorum), propagating
-  the first failure encountered.
+  the failure that reached the quorum (the K-th observed failure; at
+  ``K = 1`` this is the first failure encountered).
 
 Whichever quorum is reached first determines the outcome, and **every
 remaining sub-behaviour is cancelled immediately**. This last point is
@@ -126,7 +127,8 @@ def quorum(
     """Run all ``behaviors`` concurrently; resolve on the first quorum.
 
     Returns ``None`` once ``succ_threshold`` sub-behaviours have
-    succeeded; raises the *first* observed ``BehaviorFailed`` once
+    succeeded; raises the quorum-reaching ``BehaviorFailed`` (the one
+    whose arrival tips the failure count to ``fail_threshold``) once
     ``fail_threshold`` have failed. The two quora are mutually
     exclusive by construction (see ``_validate_quorum``).
 
@@ -147,7 +149,7 @@ def quorum(
         tasks = [asyncio.create_task(b.run()) for b in behaviors]
         succ_count = 0
         fail_count = 0
-        first_failure: BaseException | None = None
+        quorum_failure: BaseException | None = None
         try:
             for fut in asyncio.as_completed(tasks):
                 try:
@@ -158,8 +160,11 @@ def quorum(
                     raise
                 except BaseException as e:
                     fail_count += 1
-                    if first_failure is None:
-                        first_failure = e
+                    if fail_count == fail_threshold:
+                        # Propagate the failure that reaches the quorum
+                        # (mirrors the Lean `childFailQuorum` rule; at
+                        # K = 1 it is the first failure).
+                        quorum_failure = e
 
                 if succ_count >= succ_threshold:
                     break
@@ -172,8 +177,8 @@ def quorum(
         # Threshold reached: cancel every still-running task immediately.
         await _drain_all(tasks)
 
-        if fail_count >= fail_threshold and first_failure is not None:
-            raise first_failure
+        if fail_count >= fail_threshold and quorum_failure is not None:
+            raise quorum_failure
         return None
 
     name_inner = ",".join(b.name for b in behaviors)

@@ -1,11 +1,14 @@
 """Property tests for the ``quorum`` concurrency primitive.
 
-Six structural properties:
+Structural properties:
 
     1. ``quorum(1, 1, fast, slow)`` returns on ``fast`` and the slow
        branch is cancelled (the parallel-race special case).
     2. ``quorum(2, 1, ok1, ok2)`` returns only after both finish; with a
        failing branch it raises that failure (the both-join case).
+    2b. K >= 2: with two temporally ordered, distinct failures, the
+       quorum-reaching (second) failure propagates, not the first
+       (mirrors the Lean ``childFailQuorum`` rule).
     3. M-of-N: ``quorum(3, 3, *5_branches)`` succeeds when the third
        success arrives, regardless of whether the other two failed.
     4. Immediate cancellation: when a threshold is hit, every still-
@@ -155,6 +158,28 @@ async def test_quorum_subsumes_both_failure_path():
 
     cancelled = [e for e in log if e[2] == "cancelled"]
     assert len(cancelled) == 1, log
+
+
+# ---------------------------------------------------------------------------
+# 2b. K >= 2: the quorum-reaching failure propagates
+# ---------------------------------------------------------------------------
+
+
+async def test_quorum_propagates_quorum_reaching_failure():
+    """``quorum(2, 2, ...)`` with two distinct, temporally ordered
+    failures raises the second (quorum-reaching) one, mirroring the
+    Lean model's ``childFailQuorum`` rule; the first failure's payload
+    is discarded."""
+    result = quorum(
+        2,
+        2,
+        _failing(0.01, msg="first-boom"),
+        _failing(0.05, msg="second-boom"),
+        _slow(10.0),
+    )
+    with pytest.raises(BehaviorFailed) as excinfo:
+        await result.run()
+    assert str(excinfo.value) == "second-boom"
 
 
 # ---------------------------------------------------------------------------
